@@ -29,6 +29,9 @@
   <button id="toggle" aria-pressed="false"><i></i><span>AI off</span></button>`
   const $ = selector => root.querySelector(selector)
   const panel = $('section'), log = $('main'), input = $('input'), mic = $('#mic')
+  function status(text) {
+    $('small').textContent = text
+  }
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition
   const voice = window.speechSynthesis
 
