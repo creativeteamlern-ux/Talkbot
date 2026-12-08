@@ -28,6 +28,12 @@
   <footer><button id="sound"></button><small role="status"></small></footer></section>
   <button id="toggle" aria-pressed="false"><i></i><span>AI off</span></button>`
   const $ = selector => root.querySelector(selector)
+  function status(text) {
+  const element = root.querySelector('small')
+  if (element) {
+    element.textContent = text
+  }
+}
   const panel = $('section'), log = $('main'), input = $('input'), mic = $('#mic')
   function status(text) {
     $('small').textContent = text
