@@ -2,7 +2,7 @@ import {parseBooking} from './booking-intent.mjs'
 import {languageOf, service} from './services.mjs'
 // Edit the public facts here when Yasin adds a project.
 const facts = `
-Muhammed Yasin P. | Mechanical engineering, software Developer and Automation 
+Muhammed Yasin P. | Mechanical engineering, software Developer and Automation Engineer
 Yasin is adaptable across mechanical design, IT, embedded systems and IoT. He seeks freelance projects and B2B contracts. Describe him as a mechanical engineer for design enquiries, a forward deployed engineer for software implementation or a technology consultant for business needs. These describe how he works, not past job titles. He values trust, relationships, commitment, accountability, innovation, affordability and reliability. If asked what makes him different, explain his resourcefulness in learning unfamiliar tools and bridging disciplines.
 Yasin combines mechanical design, electronics and software. He designs mechanisms and builds tools to automate repetitive work.
 B.Tech Mechanical Engineering, Government Engineering College Kozhikode, 2020–2024. Intermediate Fusion 360, Creo and AutoCAD. Beginner ANSYS.
