@@ -1,0 +1,54 @@
+{
+  "name": "Talk Bot - Portfolio context",
+  "nodes": [
+    {
+      "name": "Portfolio",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3cf9e6c7-eb3f-4aed-9f33-02060e2faa27",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "yasin-talk-profile",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "cda86bd8-c6aa-411a-9fad-70395b16644e"
+    },
+    {
+      "name": "Profile context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "id": "8336f503-f0df-4fc3-8d6d-838658e56280",
+      "parameters": {
+        "jsCode": "const q = String($json.body?.question || '').slice(0,1500);\nconst facts = [\n  [/robot|arm|joystick/i, 'In 2023 Yasin designed a 3-DOF pick-and-place arm in Fusion 360 with joystick control and an Arduino Nano.'],\n  [/rover|sapor/i, 'His 2024 SAPOR rover project involved a double rocker-bogie design, Fusion 360 and ANSYS.'],\n  [/software|erp|crm|automation|workflow|fde/i, 'His software projects include Furnicore, a furniture ERP, Smart CRM and n8n workflow automation.'],\n  [/mechanical|design|cad|mde/i, 'Yasin works with Fusion 360, Creo and AutoCAD. His freelance projects include a foldable shade mechanism.'],\n  [/education|degree|college/i, 'Yasin studied Mechanical Engineering at Government Engineering College Kozhikode from 2020 to 2024.']\n];\nreturn [{json:{context:facts.filter(([pattern])=>pattern.test(q)).map(([,fact])=>fact).join(' ')}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Portfolio": {
+      "main": [
+        [
+          {
+            "node": "Profile context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
