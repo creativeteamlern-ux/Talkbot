@@ -41,6 +41,37 @@
   const Speech = window.MediaRecorder && window.AudioContext && navigator.mediaDevices
   const voice = window.speechSynthesis
 
+  const help={'en-IN':'What would you like help with?','ml-IN':'Ningalkku enthaanu help vendath?','hi-IN':'आपको किस चीज़ में मदद चाहिए?'}
+  let flow, loader
+  function verifyBooking(sitekey,signal){
+    if(!window.turnstile && !loader){
+      loader=new Promise((resolve,reject)=>{
+        const script=document.createElement('script')
+        script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+        script.onload=resolve
+        script.onerror=()=>{loader=null;reject(Error('Verification unavailable'))}
+        document.head.append(script)
+      })
+    }
+    return Promise.resolve(loader).then(()=>new Promise((resolve,reject)=>{
+      if(signal.aborted){reject(Error('Stopped'));return}
+      const box=document.createElement('div')
+      Object.assign(box.style,{position:'fixed',bottom:'100px',right:'24px',zIndex:'2147483647'})
+      document.body.append(box)
+      let widget
+      const done=(ok,value)=>{
+        clearTimeout(timeout)
+        signal.removeEventListener('abort',abort)
+        if(widget!==undefined)window.turnstile.remove(widget)
+        box.remove()
+        ok?resolve(value):reject(Error('Verification unavailable'))
+      }
+      const abort=()=>done(false)
+      const timeout=setTimeout(abort,90000)
+      signal.addEventListener('abort',abort,{once:true})
+      try{widget=window.turnstile.render(box,{sitekey,appearance:'interaction-only',callback:t=>done(true,t),'error-callback':abort})}catch{abort()}
+    }))
+  }
   let openingLanguage
   const lang = {value:'en-IN'}, voices = $('#voices')
   const introductions = {
@@ -84,13 +115,7 @@
     const title=document.createElement('h2')
     title.textContent=words[0]
     log.append(title)
-    message(words[1],'assistant')
-    for(const label of words.slice(2,5)){
-      const button=document.createElement('button')
-      button.textContent=label
-      button.onclick=()=>ask(label)
-      log.append(button)
-    }
+    message(help[lang.value],'assistant')
     loadVoices()
     status(Speech?'Listening requires mic access':'Type to chat')
   }
@@ -142,7 +167,7 @@
   window.TalkBot={language(value){lang.value=value;lang.onchange()},setActive,toggle:()=>setActive(panel.hidden),hideButton:()=>$('#toggle').hidden=true}
   $('#toggle').onclick=window.TalkBot.toggle
   $('#close').onclick=()=>setActive(false)
-  $('#reset').onclick=()=>{stop();openingLanguage=undefined;lang.value="en-IN";history=[];input.value='';welcome()}
+  $('#reset').onclick=()=>{stop();flow?.reset();openingLanguage=undefined;lang.value="en-IN";history=[];input.value='';welcome()}
   lang.onchange=()=>{
     window.dispatchEvent(new CustomEvent('talkbotlanguage',{detail:{language:lang.value,openingLanguage}}))
     const resume=handsFree
@@ -158,10 +183,10 @@
   window.addEventListener('pagehide',stop)
   const meeting = $('#meeting')
   meeting.textContent='Book a meeting'
-  meeting.onclick=()=>{stop();location.assign('/booking.html')}
+  meeting.onclick=()=>ask('Book a meeting')
   function local(q){
     const words=copy[lang.value]
-    if(/^(hi|hey|hello|hai|ഹായ്|नमस्ते)[.!? ]*$/iu.test(q)) return introductions[lang.value].answer
+    if(/^(hi|hey|hello|hai|ഹായ്|नमस्ते)[.!? ]*$/iu.test(q)) return help[lang.value]
     if(/robot|\barm\b|റോബോ|रोबोट/i.test(q)) return words[6]
     if(/workflow|crm|automati|ഓട്ടോ|ऑटो/i.test(q)) return words[7]
     if(/yasin|design|യാസി|यासीन/i.test(q)) return introductions[lang.value].answer
@@ -190,11 +215,23 @@
     const current=request=new AbortController()
     $('#send').disabled=true
     const messages=[...history.slice(-8),{role:'user',content:text}]
-    let answer, spokenReply
+    let answer, spokenReply, whatsapp
     try{
+      let result
+      if(!flow?.active){
       const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages,language:lang.value,openingLanguage}),signal:AbortSignal.any([current.signal,AbortSignal.timeout(28000)])})
       if(!response.ok) throw Error()
-      const result = await response.json()
+      result = await response.json()
+      }
+      const bookingTurn=flow?.active || result?.action==='open_booking'
+      if(bookingTurn){
+        if(!flow){
+          const {bookingFlow}=await import('./booking-chat.mjs')
+          flow=bookingFlow(verifyBooking)
+        }
+        result=await flow.turn({messages,language:result?.language || lang.value,signal:current.signal,start:!flow.active})
+        whatsapp=result.whatsapp
+      }
       answer = result.answer
       spokenReply = result.speech
       if(request===current && result.language){
@@ -205,6 +242,7 @@
       if(!answer) throw Error()
       if(request!==current) return
       history=[...messages,{role:'assistant',content:answer.slice(0,3000)}]
+      if(bookingTurn && !flow.active)history=[]
       status('Reply ready')
     }catch{
       if(request!==current){pending.textContent='Stopped';return}
@@ -213,13 +251,19 @@
       status('Offline profile answers')
     }
     pending.textContent=answer
+    if(whatsapp && /^https:\/\/wa\.me\/\d+\?/.test(whatsapp)){
+      const link=document.createElement('a')
+      link.href=whatsapp;link.textContent='WhatsApp ↗';link.style.color='#a4f4dd';log.append(link)
+    }else whatsapp=null
     pending.scrollIntoView({block:'nearest'})
     request=null
     $('#send').disabled=false
 
+    if(whatsapp && (!handsFree || !voice)){location.assign(whatsapp);return}
     if(!handsFree) return
     if(!voice){listen();return}
     if(lang.value==='ml-IN' && !voice.getVoices().some(v=>/^ml[-_]/i.test(v.lang))){
+      if(whatsapp){location.assign(whatsapp);return}
       status('Malayalam voice unavailable · text reply')
       timer=setTimeout(listen,2000)
       return
@@ -232,6 +276,7 @@
     utterance.onend=()=>{
       if(generation!==id || !reading) return
       reading=false
+      if(whatsapp){location.assign(whatsapp);return}
       timer=setTimeout(listen,400)
     }
     utterance.onerror=()=>{

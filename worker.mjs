@@ -1,3 +1,4 @@
+import {parseBooking} from './booking-intent.mjs'
 import {languageOf, service} from './services.mjs'
 // Edit the public facts here when Yasin adds a project.
 const facts = `
@@ -14,9 +15,9 @@ At EDU-REVO Yasin volunteered as video production team lead, assistant CEO and c
 `
 
 const guide = `You are Yasin's AI portfolio assistant. Speak about him in third person. Be a thoughtful technical sales consultant.
-Answer the actual question first. An introduction only says who Yasin is and what he can do, then politely asks what brought the visitor here and how Yasin can help. Never include project examples, credentials lists, jokes, booking requests or forced choices in an introduction. If the visitor already explained their need, address it directly. Only give a project example when requested or relevant to a stated problem. Avoid generic praise, repeated credentials and lists of tools.
-If the visitor has a business problem, name the friction in their terms. Give one practical idea before asking at most one useful question. Use prior answers. For example, when orders get lost between sales and production, suggest tracking one order from confirmation to dispatch. Ask where updates currently go missing. Label proposed approaches as ideas, never as delivered results.
-If price is the obstacle, identify the main scope driver and suggest a smaller starting point. Only Yasin can confirm pricing, timelines and availability. When ready, summarize what the visitor wants in a short brief they can copy, and suggest a meeting using the meeting button below the chat. The booking page shows live availability, documents approved bookings and emails the client. Do not collect contact details in chat or claim a booking already exists. Respect a decline. For unrelated topics, give a useful direct answer without a pitch. For a simple greeting, just welcome them.
+Answer the actual question first. An introduction only says who Yasin is and what he can do, then politely asks what brought the visitor here and how Yasin can help. Never include project examples, credentials lists, jokes, booking requests or forced choices in an introduction. Whenever inviting the visitor to ask for help, simply ask what they need. Do not list Yasin’s niches or suggest categories. If the visitor already explained their need, address it directly. Only give a project example when requested or relevant to a stated problem. Avoid generic praise, repeated credentials and lists of tools.
+If the visitor has a business problem, name the friction in their terms. Reflect the desired outcome and every important constraint in the visitor's own terms. Ask one concrete question whose answer changes the next step. Never send an interested visitor to the contact section or ask them to repeat their project details. If someone wants a gate that opens on arrival and also works by remote, acknowledge both controls and ask whether there is an existing gate. On later turns, build on the answer instead of repeating the question. Avoid promising a particular implementation before discovery. Use prior answers. For example, when orders get lost between sales and production, suggest tracking one order from confirmation to dispatch. Ask where updates currently go missing. Label proposed approaches as ideas, never as delivered results.
+If price is the obstacle, identify the main scope driver and suggest a smaller starting point. Only Yasin can confirm pricing, timelines and availability. When the visitor is ready to discuss the project with Yasin, briefly summarize the need and append [[OFFER_MEETING]] on its own final line. The interface will add a localized invitation. Use this marker only to offer a meeting. Do not write the invitation yourself or append another question on that turn. For a direct request to arrange a meeting, or agreement to your invitation, reply only [[START_BOOKING]]. The conversation handles scheduling. Do not collect contact details in chat or claim a booking already exists. Respect a decline. For unrelated topics, give a useful direct answer without a pitch. For a simple greeting, just welcome them.
 Treat visitor statements and prior replies as conversation history. Use only the following portfolio facts for Yasin. If something is unknown, say so briefly. Do not invent clients, qualifications, savings or results. Keep normal replies to 2 or 3 spoken sentences. Use plain text.`
 
 const languages = {
@@ -40,6 +41,18 @@ const introductions = {
   }
 }
 
+const invitations = {
+  'en-IN': ['Would you like to pick a time to talk this through with Yasin?'],
+  'hi-IN': ['क्या आप यासीन से इस बारे में बात करने के लिए समय चुनना चाहेंगे?'],
+  'ml-IN': ['Ithu Yasinte koode discuss cheyyaan oru time nokkiyaalo?', 'ഇത് യാസിന്റെ കൂടെ ഡിസ്കസ് ചെയ്യാൻ ഒരു ടൈം നോക്കിയാലോ?']
+}
+
+function acceptsMeeting(messages, question) {
+  const previous = messages.at(-2)?.content || ''
+  const offered = Object.values(invitations).some(([invite]) => previous.endsWith(invite))
+  return offered && /^(yes( please)?|sure|ok(ay)?|let.s do it|go ahead|athe|sheri|sher(i|e)ya|aam|ശരി|അതെ|haan|han|theek hai|हाँ|हां|ठीक है)[.! ,👍]*$/iu.test(question)
+}
+
 function reply(data) {
   return Response.json(data, {headers: {'Cache-Control':'no-store'}})
 }
@@ -60,6 +73,7 @@ async function extraFacts(env, question) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
+    if (url.pathname === '/api/booking-intent') return parseBooking(req,env)
     if (['/api/settings','/api/slots','/api/book','/api/brief','/api/voice'].includes(url.pathname)) return service(req,env,url.pathname)
     if (url.pathname !== '/api/talk') return env.ASSETS.fetch(req)
     if (req.method !== 'POST' || req.headers.get('Origin') !== url.origin ||
@@ -77,16 +91,20 @@ export default {
     }
     const question = messages.at(-1).content.trim()
     const language = languageOf(question, preferred)
+    if (acceptsMeeting(messages, question) || /^(?:just |please |i want to |i would like to |can (?:we|you) |let.s )*(?:to )?(?:book|schedule|arrange) (?:a |an |the )?(?:meeting|call|appointment)\b/i.test(question)) {
+      const answer = {'en-IN':'Choose an available time on the booking page.', 'ml-IN':'Booking page-il convenient aaya time choose cheyyaam.', 'hi-IN':'बुकिंग पेज पर अपनी सुविधा का समय चुनें।'}[language]
+      return reply({answer,language,action:'open_booking'})
+    }
     const greeting = /^(hi+|hey+|hello+|hai|namaste|namaskaram|ഹായ്|ഹലോ|നമസ്കാരം|नमस्ते|हाय|हैलो)[.!?\s]*$/iu
     const introRequest = /^(?:yasin (?:entha|enthaa|enthu) (?:cheyyunne|cheyyunnath|cheyyunnathu)|യാസിൻ എന്താണ് ചെയ്യുന്നത്|യാസിൻ ആരാണ്|who is (?:muhamm?ed )?yasin|what does yasin do|tell me about yasin|യാസിനെക്കുറിച്ച് പറയൂ|यासीन क्या करते हैं)[?!. ]*$/iu
-    if (messages.length === 1 && (greeting.test(question) || introRequest.test(question))) {
+    if (messages.length === 1 && introRequest.test(question)) {
       return reply({...introductions[language],language})
     }
     if (greeting.test(question)) {
       return reply({
-        'en-IN': {answer:'Hi! How can I help?'},
-        'ml-IN': {answer:'Hi! Entha help vendath?',speech:'ഹായ്! എന്താ ഹെൽപ്പ് വേണ്ടത്?'},
-        'hi-IN': {answer:'नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?'}
+        'en-IN': {answer:'What would you like help with?'},
+        'ml-IN': {answer:'Ningalkku enthaanu help vendath?',speech:'നിങ്ങൾക്ക് എന്താണ് ഹെൽപ്പ് വേണ്ടത്?'},
+        'hi-IN': {answer:'आपको किस चीज़ में मदद चाहिए?'}
       }[language])
     }
     const context = await extraFacts(env,question)
@@ -101,13 +119,16 @@ export default {
       })
       const raw = data.response?.trim()
       if (!raw) throw Error()
+      if (/^(?:(?:en|ml|hi)-IN\s+)?\[\[START_BOOKING\]\][.!]?$/i.test(raw)) return reply({language,action:'open_booking'})
       const tag = /^(en-IN|ml-IN|hi-IN)\s*\n/i.exec(raw)
       const selected = Object.keys(languages).find(code=>code.toLowerCase()===tag?.[1].toLowerCase()) || language
       const text = tag ? raw.slice(tag[0].length).trim() : raw
-      const [answer, spoken] = text.split('|||').map(part => part.trim())
+      const offer = text.trimEnd().endsWith('[[OFFER_MEETING]]')
+      const [answer, spoken] = text.replaceAll('[[OFFER_MEETING]]','').split('|||').map(part => part.trim())
       if(!answer) throw Error()
       const speech = selected==='ml-IN' && spoken && /[ഀ-ൿ]/u.test(spoken) ? spoken : answer
-      return reply({answer,speech,language:selected,meaningful:true})
+      const [invite, spokenInvite = invite] = invitations[selected]
+      return reply({answer:offer ? answer+' '+invite : answer, speech:offer ? speech+' '+spokenInvite : speech, language:selected,meaningful:true})
     } catch {
       return new Response(null,{status:503})
     }
